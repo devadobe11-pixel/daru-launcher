@@ -1,0 +1,68 @@
+name: Performance Build Baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: Fork revision before the optimization commits
+        required: true
+        default: c468762af527d255a40d732ed649ed3775b39c5c
+      candidate_ref:
+        description: Candidate revision to compare
+        required: true
+        default: perf/baseline
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_ref }}
+          fetch-depth: 0
+
+      - name: Install repository Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Python for measurement analyzer checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run measurement analyzer tests
+        run: python -m unittest discover -s tools/measure/tests -v
+
+      - name: Check baseline ref exists
+        shell: pwsh
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref }}
+        run: git cat-file -e "$env:BASELINE_REF^{commit}"
+
+      - name: Build and test baseline revision
+        shell: pwsh
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref }}
+        run: |
+          git worktree add --detach baseline "$env:BASELINE_REF"
+          Push-Location baseline
+          try {
+            cargo test -p larp-hle --lib output_size_parses_exact_and_shorthand_presets
+            cargo test -p larp-hle --lib direct_camera_defaults_on_with_stick_opt_out
+            cargo build --release -p larp
+          } finally { Pop-Location }
+
+      - name: Build and test candidate revision
+        shell: pwsh
+        run: |
+          cargo test -p larp-hle --lib output_size_parses_exact_and_shorthand_presets
+          cargo test -p larp-hle --lib direct_camera_defaults_on_with_stick_opt_out
+          cargo build --release -p larp

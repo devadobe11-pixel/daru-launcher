@@ -1,10 +1,23 @@
 # analyze.py: a redacted report of one measurement run
 
-`analyze.py` reads the files one `tools/measure/Measure-Scene.ps1` run writes (`<tag>.summary.json`,
-`<tag>.presentmon.csv`, `<tag>.log`; the scripts are in #664) and needs nothing else: Python 3.10+, standard
-library only, no title, GPU or PresentMon.
+`analyze.py` reads a capture summary, PresentMon CSV and Daru log. `Capture-Scene.ps1` records raw PresentMon
+data for an already-running process; it deliberately does not launch the title or invent a summary. Captures
+are written under `tools/measure/out` by default (ignored by Git).
 
-`analyze.py` (optional, Python 3.10+, standard library only) checks one run's evidence and writes a redacted
+```powershell
+$game = Get-Process larp | Select-Object -First 1
+.\tools\measure\Capture-Scene.ps1 -PresentMon C:\tools\PresentMon.exe `
+  -ProcessId $game.Id -Seconds 300 -Tag town-a1
+```
+
+Repeat the same route and settings for each tag. Preserve the CSV and console log. To obtain an analyzer
+verdict, pair them with a truthful summary and a contemporaneous Daru log; the capture wrapper does not
+create those because it cannot establish scene validity, load time, title health or Daru-specific memory
+metrics by itself.
+
+`analyze.py` needs Python 3.10+ and the standard library. It never starts the title, GPU or PresentMon.
+
+`analyze.py` checks one run's evidence and writes a redacted
 `<tag>.report.json` (schema `larp-measure-report@1`, see `report.schema.json`) plus a short `<tag>.summary.md`
 that is safe to review before attaching. It never starts the title and never parses or runs a game file. The
 identity hashes (`--game`, `--save`, ...) read the whole files you name, locally; only their SHA-256 digests go into
