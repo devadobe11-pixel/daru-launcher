@@ -1,10 +1,10 @@
-# Daru Launcher v1.2.1
+# Daru Launcher v1.2.2
 
 A focused fork of [AMER](https://github.com/MorizBrasco/amer) tuned specifically for **4 GB & 6 GB VRAM GPUs** (plus optional **GTX Cards** support) — matte obsidian × warm amber original UI, 4 verified presets (`720p 2x` default, `720p 3x`, `936p 2x`, `936p 3x`), Rain Fix, Mods tab, real custom `WxH` resolution, and safe in-place auto-updates.
 
 [![YouTube](https://img.shields.io/badge/YouTube-DEVZVAI-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/channel/UCBuFXUkmd3X1_6QJd4AQsmg)
 [![Discord](https://img.shields.io/badge/Discord-Join%20Devuz-5865F2?logo=discord&logoColor=white)](https://discord.gg/YgZBDUe8v6)
-[![Latest Release](https://img.shields.io/badge/Release-v1.2.1-F5A623?logo=github&logoColor=black)](https://github.com/devadobe11-pixel/daru-launcher/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v1.2.2-F5A623?logo=github&logoColor=black)](https://github.com/devadobe11-pixel/daru-launcher/releases/latest)
 
 > You must provide your own legally obtained game files. This repository does not distribute game files, proprietary assets, or third-party SDK binaries, and is not affiliated with the game publisher or NVIDIA.
 

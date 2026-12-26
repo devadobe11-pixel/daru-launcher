@@ -26,8 +26,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Daru Launcher")]
 [assembly: AssemblyProduct("Daru Launcher")]
-[assembly: AssemblyVersion("1.2.1.0")]
-[assembly: AssemblyFileVersion("1.2.1.0")]
+[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyFileVersion("1.2.2.0")]
 
 namespace DaruLauncher
 {
@@ -634,7 +634,7 @@ namespace DaruLauncher
         public bool AutoSaveBackup = true;
         public string DisabledMods = "";
         public string LastUpdateBackupDir = "";
-        public string ConfigVersion = "1.2.1";
+        public string ConfigVersion = "1.2.2";
 
         public static string NormalizeVramMode(string v)
         {
@@ -675,7 +675,7 @@ namespace DaruLauncher
             c.RainFix = true;
             c.LowLatencyFg = true;
             c.AutoSaveBackup = true;
-            c.ConfigVersion = "1.2.1";
+            c.ConfigVersion = "1.2.2";
             c.RayTracing = !gpu.IsGtx16 && !gpu.IsLegacyNoMesh;
             c.VramMode = gpu.Is6GbVram ? "6 GB" : (gpu.Is4GbVram ? "4 GB" : "Auto");
             c.Optimize4GbVram = gpu.Is4GbVram;
@@ -1617,7 +1617,7 @@ namespace DaruLauncher
     // ========================================================================
     class LauncherForm : Form
     {
-        private const string AppVersion = "1.2.1";
+        private const string AppVersion = "1.2.2";
         private readonly string _larpRoot, _configPath;
         private readonly NativeApi.GpuInfo _gpu;
         private readonly Size _nativeRes;
@@ -2696,7 +2696,7 @@ namespace DaruLauncher
                         e.Graphics.DrawString(cap.Badge, fb, bb, card.Width - S(58), S(9));
                     using (Font fs = new Font("Segoe UI", 7.4f))
                     using (SolidBrush sb2 = new SolidBrush(_pal.FgMuted))
-                        e.Graphics.DrawString(cap.Res + " \u00B7 DLSS " + cap.Scale + " \u00B7 FG " + cap.FrameGen, fs, sb2, S(10), S(26));
+                        e.Graphics.DrawString(cap.Res + " \u00B7 DLSS " + (string.Equals(_cfg.VramMode, "6 GB", StringComparison.OrdinalIgnoreCase) ? cap.Scale : "0.50") + " \u00B7 FG " + cap.FrameGen, fs, sb2, S(10), S(26));
                 };
                 card.Click += (s, e) =>
                 {
@@ -6409,7 +6409,7 @@ namespace DaruLauncher
                 _cfg.Optimize6GbVram = is6;
                 _cfg.Console = "series-s";
                 _cfg.Resolution = p.Res;
-                _cfg.UpscalerScale = p.Scale;
+                _cfg.UpscalerScale = is6 ? p.Scale : "0.50";
                 _cfg.Sharpening = p.Sharp;
                 _cfg.FrameGen = p.FrameGen;
                 _cfg.FpsCap = "60";
@@ -6419,7 +6419,7 @@ namespace DaruLauncher
                 if (!_cfg.GtxMode && _gpu.IsNvidia && !_gpu.IsGtx16 && !_gpu.IsLegacyNoMesh)
                 {
                     _cfg.Upscaler = "dlss";
-                    _cfg.DlssPreset = "L";
+                    _cfg.DlssPreset = is6 ? "L" : "E";
                     _cfg.Reflex = "boost";
                     _cfg.FrameGenerator = "xess";
                 }
@@ -6484,7 +6484,7 @@ namespace DaruLauncher
                 string extra = is6
                     ? "6 GB tier: texture_detail=full, AF 16, C75, HD vehicles=2, KEPT_MIPS=64, SUN_ATLAS=1536, VOL_RAYMARCH_LOW=0\n(Note: switching 4 GB <-> 6 GB briefly refreshes the pipeline manifest.)"
                     : "4 GB tier: texture_detail=1 level down, AF 8, C40, HD vehicles=0, KEPT_MIPS=16, SUN_ATLAS=1024, VOL_RAYMARCH_LOW=1, stream_budget>=3072";
-                MessageBox.Show("Applied " + p.Title + " (" + _cfg.VramMode + "):\n\n" + p.Res + ", DLSS " + p.Scale + " Preset L, FG " + p.FrameGen + "\n" + extra + "\nShared: PSO_LRU=1 (5400/8), VRS ON, Cinematic FX ON, Rain Fix " + (_cfg.RainFix ? "ON" : "OFF"),
+                MessageBox.Show("Applied " + p.Title + " (" + _cfg.VramMode + "):\n\n" + p.Res + ", DLSS " + _cfg.UpscalerScale + " Preset " + _cfg.DlssPreset + ", FG " + p.FrameGen + "\n" + extra + "\nShared: PSO_LRU=1 (5400/8), VRS ON, Cinematic FX ON, Rain Fix " + (_cfg.RainFix ? "ON" : "OFF"),
                     "Daru \u2014 Preset Applied", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }

@@ -16,77 +16,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
-
-      - name: Run targeted tests (mouse + settings)
-        run: |
-          cargo test -p larp-hle --lib output_size_parses_exact_and_shorthand_presets
-          cargo test -p larp-hle --lib direct_camera_defaults_on_with_stick_opt_out
-
-      - name: Build custom larp.exe (release)
-        run: cargo build --release -p larp
-
-      - name: Stage SHA-256 verified runtime + bin\legacy\
+      # shortcut: launcher-only v1.2.2 reuses published v1.2.1 larp.exe so users keep warm shaders; restore cargo build on next Rust change.
+      - name: Stage SHA-256 verified v1.2.1 runtime + bin\legacy\
         shell: pwsh
         run: |
           $headers = @{ "User-Agent" = "DaruCI" }
           if ($env:GITHUB_TOKEN) { $headers["Authorization"] = "Bearer $($env:GITHUB_TOKEN)" }
-          $candidates = @()
-          foreach ($repoUrl in @(
-            "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/releases"
-          )) {
-            try {
-              $rels = Invoke-RestMethod -Uri $repoUrl -Headers $headers
-              foreach ($r in $rels) {
-                foreach ($a in $r.assets) {
-                  if ($a.name -match '^(DaruLauncher-v.*-Win64|AMER-v5\.2\.8\.1-Win64)\.zip$') {
-                    $candidates += $a
-                  }
-                }
-              }
-            } catch { Write-Warning "Release lookup failed for ${repoUrl}: $_" }
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/releases/tags/v1.2.1" -Headers $headers
+          $asset = $rel.assets | Where-Object { $_.name -eq "DaruLauncher-v1.2.1-Win64.zip" } | Select-Object -First 1
+          if (-not $asset) { throw "DaruLauncher-v1.2.1-Win64.zip not found in release v1.2.1" }
+          $zipPath = Join-Path $env:RUNNER_TEMP $asset.name
+          $tmpEx = Join-Path $env:RUNNER_TEMP "v121-stage"
+          if (Test-Path $tmpEx) { Remove-Item $tmpEx -Recurse -Force }
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -Headers $headers
+          $zSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($zSha -ne "6123e5a74cc1c7d7792f3154a59c61a202fa665ab45bc07a4a83e65fa6e16415") {
+            throw "SHA-256 mismatch on DaruLauncher-v1.2.1-Win64.zip: $zSha"
           }
-          $need = @{
-            "bin\legacy\larp-legacy.exe" = "11259970f6b9a18501e1dc53611f2a386fb56d4da7a9cccf516cebe65e314b92"
-            "bin\legacy\meshemu\d3d12.dll" = "51c8824d415f1932fab3f54cd512f2efafefa5f6f9fbce9e2772c84814307624"
-            "bin\SDL3.dll" = "e8656a70d57eb5cfa5e20a4c96c45f7f72325a3a109135e919d033f233fa3fb7"
-            "bin\D3D12\D3D12Core.dll" = "70a6d47d335b4a15180544c01a35b84474522a369dc582d85fe057313a3aeaa0"
-          }
-          $staged = $false
-          foreach ($cand in $candidates) {
-            $zipPath = Join-Path $env:RUNNER_TEMP $cand.name
-            $tmpEx = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($cand.name))
-            if (Test-Path $tmpEx) { Remove-Item $tmpEx -Recurse -Force }
-            Invoke-WebRequest -Uri $cand.browser_download_url -OutFile $zipPath
-            if ($cand.name -eq "AMER-v5.2.8.1-Win64.zip") {
-              $zSha = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-              if ($zSha -ne "151188d68e2feee3efcccbbe8c719dc7439a3eaca51a05de7d1f86bc4ff25430") {
-                Write-Warning "Skipping $($cand.name): SHA-256 mismatch ($zSha)"; continue
-              }
-            }
-            Expand-Archive -LiteralPath $zipPath -DestinationPath $tmpEx -Force
-            $ok = $true
-            foreach ($kv in $need.GetEnumerator()) {
-              $p = Join-Path $tmpEx $kv.Key
-              if (-not (Test-Path $p) -or ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() -ne $kv.Value)) { $ok = $false; break }
-            }
-            if ($ok) {
-              New-Item -ItemType Directory -Force bin | Out-Null
-              Copy-Item (Join-Path $tmpEx "bin\*") bin\ -Recurse -Force
-              $staged = $true; break
-            }
-          }
-          if (-not $staged) { throw "No verified runtime bundle containing bin\legacy\ was found." }
-          Copy-Item target/release/larp.exe bin/larp.exe -Force
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $tmpEx -Force
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Copy-Item (Join-Path $tmpEx "bin\*") bin\ -Recurse -Force
 
       - name: Build DaruLauncher.exe and package Win64 zip
         shell: pwsh
         run: |
-          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { "1.2.1" }
+          $ver = if ($env:GITHUB_REF_NAME -match '^v(.+)$') { $matches[1] } else { "1.2.2" }
           New-Item -ItemType Directory -Force dist | Out-Null
           $zipName = "DaruLauncher-v$ver-Win64.zip"
           ./scripts/package-win64.ps1 -Version $ver -OutZip "dist/$zipName"
