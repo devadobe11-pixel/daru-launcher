@@ -189,11 +189,10 @@ enum Command {
     },
     /// Bundle the latest logs and settings into a ZIP. Review it for personal information before sharing.
     ZipLogs,
-    /// Inspect or set NVIDIA's shader heap (driver setting `0x001ABC0F`) to
-    /// 1024 or 2048 MiB to prevent `0x887A0005` Device Lost crashes.
+    /// Inspect or set NVIDIA shader heap size in MiB to help prevent `0x887A0005` Device Lost crashes.
     #[cfg(windows)]
     NvProfile {
-        /// Set the shader heap to 1024 or 2048 MiB (requires Administrator).
+        /// Set the shader heap in MiB (requires Administrator).
         #[arg(long, value_name = "MB")]
         mb: Option<u32>,
         /// Remove the "Larp (shader heap)" profile (requires Administrator).

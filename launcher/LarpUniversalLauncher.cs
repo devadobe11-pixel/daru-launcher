@@ -592,6 +592,8 @@ namespace DaruLauncher
         public string Console = "series-s";
         public string FpsCap = "60";
         public string Resolution = "Auto";
+        public int PreloadThreads = 0;
+        public string CustomResolutions = "";
         public string DisplayMode = "borderless";
         public string Upscaler = "dlss";
         public string UpscalerScale = "0.58";
@@ -711,6 +713,12 @@ namespace DaruLauncher
                             else if (v.Equals("uncap", StringComparison.OrdinalIgnoreCase) || v == "0" || v == "240" || v == "1000") c.FpsCap = "Uncap";
                             break;
                         case "resolution": c.Resolution = v; break;
+                        case "custom_resolutions": c.CustomResolutions = v; break;
+                        case "preload_threads":
+                            int threads;
+                            if (int.TryParse(v, out threads) && threads >= 0 && threads <= Environment.ProcessorCount)
+                                c.PreloadThreads = threads;
+                            break;
                         case "display_mode": c.DisplayMode = v; break;
                         case "upscaler": c.Upscaler = v; break;
                         case "upscaler_scale": c.UpscalerScale = v; break;
@@ -776,6 +784,8 @@ namespace DaruLauncher
             sb.AppendLine("console = " + Console);
             sb.AppendLine("fps_cap = " + FpsCap);
             sb.AppendLine("resolution = " + Resolution);
+            sb.AppendLine("preload_threads = " + PreloadThreads.ToString(CultureInfo.InvariantCulture));
+            sb.AppendLine("custom_resolutions = " + CustomResolutions);
             sb.AppendLine("display_mode = " + DisplayMode);
             sb.AppendLine("upscaler = " + Upscaler);
             sb.AppendLine("upscaler_scale = " + UpscalerScale);
@@ -1491,7 +1501,7 @@ namespace DaruLauncher
             cms.Show(this, new Point(0, Height + 2));
         }
 
-        private static string PromptCustom(Form owner, string current, Palette pal)
+        internal static string PromptCustom(Form owner, string current, Palette pal)
         {
             using (Form dlg = new Form { Text = "Custom Value", FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(300, 114), BackColor = pal.BgElevated, ForeColor = pal.Fg, Font = new Font("Segoe UI", 9.2f) })
             {
@@ -2466,6 +2476,16 @@ namespace DaruLauncher
                 "1680x1050", "1664x936", "1600x900", "1280x800", "1280x720",
                 "1152x648", "1024x576", "960x544", "848x480", "800x448", "640x368"
             }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var savedResolutions = (_cfg.CustomResolutions ?? "").Split(',')
+                .Select(v => v.Trim()).Where(IsValidCustomResolution)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (IsValidCustomResolution(_cfg.Resolution) &&
+                !resItems.Contains(_cfg.Resolution, StringComparer.OrdinalIgnoreCase) &&
+                !savedResolutions.Contains(_cfg.Resolution, StringComparer.OrdinalIgnoreCase))
+                savedResolutions.Add(_cfg.Resolution);
+            foreach (string saved in savedResolutions)
+                if (!resItems.Contains(saved, StringComparer.OrdinalIgnoreCase)) resItems.Add(saved);
+            _cfg.CustomResolutions = string.Join(",", savedResolutions);
             _qRes = new ModernDropdown(resItems, _dpi, 186, true);
             _qRt = new ToggleSwitch(_dpi);
             _qFps = new SegmentedControl(new[] { "30", "40", "60", "Uncap" }, _dpi);
@@ -2561,7 +2581,17 @@ namespace DaruLauncher
             {
                 if (_loadingUi) return;
                 string v = (_qRes.SelectedValue ?? "").Trim();
-                if (IsValidCustomResolution(v)) { _cfg.Resolution = v; SaveConfigSilent(); }
+                if (IsValidCustomResolution(v))
+                {
+                    if (!_qRes.Items.Contains(v, StringComparer.OrdinalIgnoreCase))
+                    {
+                        _qRes.Items.Add(v);
+                        savedResolutions.Add(v);
+                        _cfg.CustomResolutions = string.Join(",", savedResolutions);
+                    }
+                    _cfg.Resolution = v;
+                    SaveConfigSilent();
+                }
                 else
                 {
                     MessageBox.Show("Invalid resolution '" + v + "'.\nUse even dimensions WxH between 640x360 and 7680x4320 (e.g. 1366x768).", "Daru \u2014 Resolution", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -2908,6 +2938,9 @@ namespace DaruLauncher
             if (_gpu.IsNvidia && NeedsExternalMfg()) AddRow(flp, "MFG Unlocker (RTX 30/20)", "SHA-256 verified Universal MFG Unlocker (bin\\mfg\\winmm.dll).", mfgBox);
             AddRow(flp, "Windows GPU Preference", "Force discrete GPU (High Performance) for Daru.", gpuBox);
             if (_gpu.IsNvidia) AddRow(flp, "NVIDIA Shader Heap", "Raise driver shader heap (1024+ MiB) to prevent 0x887A0005 crashes.", nvHeapBox);
+            AccentButton compileThreads = new AccentButton("Compile Threads...") { Size = Z(148, 30) };
+            compileThreads.Click += (s, e) => ConfigureCompileThreads();
+            AddRow(flp, "Shader Compile Threads", "Auto uses the memory-aware limit. More threads may use more RAM.", compileThreads);
             AddRow(flp, "Windows Pagefile", "Custom 50000-60000 MB (50-60 GB) on your largest SSD recommended. Click Guide for manual steps.", pagefileBox);
             AddRow(flp, "Drive Space (Cache)", "Free space on Daru's drive for rolling streaming cache (>= 10 GB recommended).", diskBox);
             AddRow(flp, "Import Saves (AMER / VODKA)", "Copy saves from AMER, VODKA, or larp folder (auto-backups current saves). Click Guide for paths.", savesBox);
@@ -5228,7 +5261,9 @@ namespace DaruLauncher
                     : (ramGb <= 16
                         ? ((availCommitGb >= 12 && freePhysGb >= 6.5) ? 12 : 8)
                         : 16);
-                env["LARP_PRELOAD_THREADS"] = Math.Max(2, Math.Min(maxPreload, _logicalCores - 2)).ToString(CultureInfo.InvariantCulture);
+                int threads = _cfg.PreloadThreads > 0 && _cfg.PreloadThreads <= _logicalCores
+                    ? _cfg.PreloadThreads : Math.Max(2, Math.Min(maxPreload, _logicalCores - 2));
+                env["LARP_PRELOAD_THREADS"] = threads.ToString(CultureInfo.InvariantCulture);
             }
 
             string argLine = string.Join(" ", args);
@@ -5542,13 +5577,40 @@ namespace DaruLauncher
             return null;
         }
 
+        private void ConfigureCompileThreads()
+        {
+            string current = _cfg.PreloadThreads == 0 ? "Auto" : _cfg.PreloadThreads.ToString(CultureInfo.InvariantCulture);
+            string value = ModernDropdown.PromptCustom(this, current, _pal);
+            if (value == null) return;
+            int threads = 0;
+            if (!value.Equals("Auto", StringComparison.OrdinalIgnoreCase) &&
+                (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out threads) || threads < 1 || threads > _logicalCores))
+            {
+                MessageBox.Show(this, "Enter Auto or a thread count from 1 to " + _logicalCores + ".", "Compile threads", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            _cfg.PreloadThreads = threads;
+            SaveConfigSilent();
+        }
+
         private void ApplyNvShaderHeap()
         {
             if (!_gpu.IsNvidia) return;
             string larpExe = Path.Combine(_larpRoot, @"bin\larp.exe");
             if (!File.Exists(larpExe)) { MessageBox.Show("bin\\larp.exe not found.", "Daru Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
 
-            int targetMb = _gpu.IsMidOrLowVram ? 1024 : 2048;
+            int suggested = _gpu.IsMidOrLowVram ? 1024 : 2048;
+            string entered = ModernDropdown.PromptCustom(this,
+                (_nvShaderHeapMb.HasValue && _nvShaderHeapMb.Value > 0 ? _nvShaderHeapMb.Value : suggested).ToString(CultureInfo.InvariantCulture), _pal);
+            if (entered == null) return;
+            int targetMb;
+            if (!int.TryParse(entered, NumberStyles.None, CultureInfo.InvariantCulture, out targetMb) || targetMb < 1 || targetMb > 4095)
+            {
+                MessageBox.Show(this, "Enter a whole number from 1 to 4095 MiB.", "Shader heap", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (MessageBox.Show(this, "Apply " + targetMb + " MiB to the NVIDIA driver profile? The driver may reject this value.",
+                "Shader heap", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo
@@ -5579,10 +5641,10 @@ namespace DaruLauncher
 
             _nvShaderHeapMb = QueryNvShaderHeapSync();
             RefreshReadiness();
-            if (_nvShaderHeapMb.HasValue && _nvShaderHeapMb.Value >= 1024)
+            if (_nvShaderHeapMb.HasValue && _nvShaderHeapMb.Value == targetMb)
                 MessageBox.Show(string.Format("NVIDIA Shader Heap set to {0} MiB for Daru.", _nvShaderHeapMb.Value), "Daru Launcher", MessageBoxButtons.OK, MessageBoxIcon.Information);
             else
-                MessageBox.Show("NVIDIA Shader Heap was not updated. Please ensure you accepted the Administrator prompt.", "Daru Launcher", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("NVIDIA Shader Heap could not be verified. The driver may reject this value, or the Administrator prompt may have been cancelled.", "Daru Launcher", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         internal static bool ShouldClearPreloadFlag(string endedKind, int exitCode, bool hasWarmCache)
